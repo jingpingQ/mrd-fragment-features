@@ -53,3 +53,11 @@ Assemble the frozen 4,140 columns by supplying the original column-order file. U
 
     python scripts/assemble-features.py --run /private/place/pilot-01 \
       --schema /private/place/benchmark-column-order.json --output /private/place/pilot-features.npz
+
+The frozen new-feature branch can be replayed with an exported numeric model
+archive. It applies the fitted imputation, scaling, clipping, PCA and logistic
+regression. The output is a branch score. The combined model has its own
+inputs and decision rule.
+
+    python scripts/score-frozen-branch.py --features /private/place/pilot-features.npz \
+      --model /private/place/new-only-frozen.npz --output /private/place/pilot-scores.tsv
