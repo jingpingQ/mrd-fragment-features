@@ -42,3 +42,14 @@ Then pass `--elpis-reference /private/place/elpis-packed` to the runner. The sin
 - A run summary and per-sample logs. Start each run in a new output directory.
 
 This repository contains extraction source. The historical benchmark's feature assembly, fitted model checkpoints, training-normal assets, and validation metadata are deployment inputs. Keep patient data and institution-specific reference assets outside Git.
+
+For the long-band normalized CNV features, use a separate environment with CNVkit 0.9.12 and ichorCNA 0.3.2. Supply the frozen profiles in `cnv_reference/` and the ichorCNA GC, mappability, and centromere tables in `method_ref/`. The manifest must also have a `tech` column with the exact training-reference technology, T7 or Illumina.
+
+    python scripts/normalize-long-cnv.py --run /private/place/pilot-01 \
+      --manifest /private/place/samples.tsv --runtime /private/place/cnv-runtime \
+      --resources /private/place/resources
+
+Assemble the frozen 4,140 columns by supplying the original column-order file. Unavailable columns remain NaN and are counted by family in the coverage report.
+
+    python scripts/assemble-features.py --run /private/place/pilot-01 \
+      --schema /private/place/benchmark-column-order.json --output /private/place/pilot-features.npz
