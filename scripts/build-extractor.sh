@@ -9,3 +9,4 @@ read -r -a include_flags <<< "$cflags"
 read -r -a library_flags <<< "$libs"
 cxx=${CXX:-c++}
 "$cxx" -std=c++17 -O3 "${include_flags[@]}" "$repo/src/fragment_coords_v2.cpp" "${library_flags[@]}" -o "$repo/build/fragment_coords"
+"$cxx" -std=c++17 -O3 -shared -fPIC "$repo/src/elpis_single_kernel.cc" -o "$repo/build/elpis_single_kernel.so"

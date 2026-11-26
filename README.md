@@ -25,7 +25,12 @@ The sample manifest is a tab-separated file with columns `sample`, `panel`, and 
       --resources /private/place/resources --fasta /reference/hs37d5.fa \
       --extractor ./build/fragment_coords --output /private/place/pilot-01 --workers 2
 
-For ELPIS single-end features, supply the original compatible extraction module with `--elpis-engine /private/place/single_end_engine.py`. The expected module exports `Extractor`, `features`, and `column_names`; the manifest of results identifies samples with a computed single-end block. The paired-end histogram and harmonics run independently.
+For the frozen ELPIS single-end block, prepare the packed reference using the private lookup, reference manifest, patch, and checksums.
+
+    python scripts/build-packed-reference.py --fasta /reference/hs37d5.fa \
+      --patch-directory /private/place/elpis-patch --output /private/place/elpis-packed
+
+Then pass `--elpis-reference /private/place/elpis-packed` to the runner. The single-end engine is included and uses the verified packed reference. The paired-end histogram and harmonics run independently. The run summary identifies samples with a computed single-end block.
 
 ## Outputs and model compatibility
 

@@ -170,14 +170,17 @@ def main():
     parser.add_argument("--samtools", default="samtools")
     parser.add_argument("--rscript", default="Rscript")
     parser.add_argument("--elpis-engine", type=Path)
+    parser.add_argument("--elpis-reference", type=Path)
     parser.add_argument("--workers", default=2, type=int)
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be positive")
-    for name in ("manifest", "resources", "fasta", "extractor", "output", "elpis_engine"):
+    for name in ("manifest", "resources", "fasta", "extractor", "output", "elpis_engine", "elpis_reference"):
         value = getattr(args, name)
         if value is not None:
             setattr(args, name, value.resolve(strict=name != "output"))
+    if args.elpis_reference and not args.elpis_engine:
+        args.elpis_engine = SRC / "elpis_production.py"
     rows = read_manifest(args.manifest)
     expected = verify_reference(args, rows)
     os.umask(0o077)
@@ -187,6 +190,8 @@ def main():
     (args.output / "method_ref").symlink_to(args.resources / "method_ref", target_is_directory=True)
     threads = {key: "1" for key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")}
     env = {**os.environ, **threads, "MRD_FASTA": str(args.fasta), "TMPDIR": str(args.output / "tmp")}
+    if args.elpis_reference:
+        env["MRD_ELPIS_REFERENCE"] = str(args.elpis_reference)
     outcomes = []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         pending = [pool.submit(extract_one, args, row, expected, env) for row in rows]
