@@ -83,6 +83,17 @@ def verify_reference(args, rows):
     return expected
 
 
+def candidate_geometry(args, rows):
+    shared = ["references/hs37d5.fa.fai", "references/filters.hg19.bed", "references/gaps.hg19.bed",
+              "method_ref/delfi_genome_windows.tsv"]
+    hashes = {name: hashlib.sha256((args.resources / name).read_bytes()).hexdigest() for name in shared}
+    return {
+        panel: {"padding": args.offtarget_padding, "reference_sha256": {**hashes, "bait": hashlib.sha256(
+            (args.resources / "references" / f"MRDULTRA_{PANELS[panel]}.panel.raw.bed").read_bytes()).hexdigest()}}
+        for panel in {row["panel"] for row in rows}
+    }
+
+
 def run(command, env, out, err):
     with out.open("w") as stdout, err.open("a") as stderr:
         subprocess.run([str(x) for x in command], env=env, stdout=stdout,
@@ -145,8 +156,12 @@ def extract_one(args, row, expected, env):
         env, logs / f"{alias}.verify.log", errors)
     part.rename(coordinates)
     for script in ("feature_inputs.py", "cnv_depth_pilot.py", "delfi_canonical_counts.py"):
-        run([sys.executable, "-B", SRC / script, args.resources, run_dir, alias, row["panel"]],
+        options = ["--candidate-panel-depth"] if args.candidate_features and script == "cnv_depth_pilot.py" else []
+        run([sys.executable, "-B", SRC / script, args.resources, run_dir, alias, row["panel"], *options],
             env, logs / f"{alias}.{script}.log", errors)
+    if args.candidate_features:
+        run([sys.executable, "-B", SRC / "fragment_candidate_counts.py", args.resources, run_dir,
+             alias, row["panel"], args.offtarget_padding], env, logs / f"{alias}.candidates.log", errors)
     delfi = results / "canonical_delfi"
     run([args.rscript, "--vanilla", SRC / "delfi_100kb_gc_pilot.R", delfi],
         env, logs / f"{alias}.delfi_gc.log", errors)
@@ -160,7 +175,16 @@ def extract_one(args, row, expected, env):
         run([sys.executable, "-B", SRC / "elpis_single_pilot.py",
              args.resources, run_dir, args.elpis_engine, alias, row["panel"]],
             env, logs / f"{alias}.single.log", errors)
-    return summarize(args, alias)
+    summary = summarize(args, alias)
+    with (logs / f"{alias}.coords.tsv").open() as handle:
+        summary.update({key: int(value) for key, value in csv.reader(handle, delimiter="\t")
+                        if key.startswith(("eligible_", "duplicate_"))})
+    if args.candidate_features:
+        summary["candidate_geometry"] = args.candidate_geometry[row["panel"]]
+    for field in ("tech", "bam_processing"):
+        if row.get(field):
+            summary[field] = row[field]
+    return summary
 
 
 def main():
@@ -172,9 +196,13 @@ def main():
     parser.add_argument("--elpis-engine", type=Path)
     parser.add_argument("--elpis-reference", type=Path)
     parser.add_argument("--workers", default=2, type=int)
+    parser.add_argument("--candidate-features", action="store_true", help="also write inputs for new feature experiments")
+    parser.add_argument("--offtarget-padding", type=int, default=150, help="bait padding for candidate features only")
     args = parser.parse_args()
     if args.workers < 1:
         parser.error("--workers must be positive")
+    if args.offtarget_padding < 0 or (args.offtarget_padding != 150 and not args.candidate_features):
+        parser.error("custom off-target padding requires --candidate-features and must be nonnegative")
     for name in ("manifest", "resources", "fasta", "extractor", "output", "elpis_engine", "elpis_reference"):
         value = getattr(args, name)
         if value is not None:
@@ -183,6 +211,8 @@ def main():
         args.elpis_engine = SRC / "elpis_production.py"
     rows = read_manifest(args.manifest)
     expected = verify_reference(args, rows)
+    if args.candidate_features:
+        args.candidate_geometry = candidate_geometry(args, rows)
     os.umask(0o077)
     args.output.mkdir(parents=True, exist_ok=False)
     for folder in ("coords", "logs", "results", "paired", "tmp"):

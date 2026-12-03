@@ -6,6 +6,7 @@ import csv
 import math
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -102,8 +103,25 @@ def main():
     for arg in ("run", "resources", "runtime", "manifest"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--candidates", action="store_true", help="compare short, long and pooled candidate CNV")
+    parser.add_argument("--build-reference", action="store_true", help="fit candidate references on training normals")
+    parser.add_argument("--reference-dir", type=Path, help="candidate reference directory")
+    parser.add_argument("--min-normals", type=int, default=3, help="minimum training normals for a candidate reference")
+    parser.add_argument("--min-callable-fraction", type=float, default=.5, help="minimum callable bin fraction when fitting")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be positive")
+    if args.candidates != bool(args.reference_dir) or (args.build_reference and not args.candidates):
+        parser.error("--candidates requires --reference-dir, and --build-reference is for candidates only")
+    if args.min_normals < 2 or not 0 < args.min_callable_fraction <= 1:
+        parser.error("require at least two training normals and a callable fraction in (0, 1]")
     keys = reference_wig_keys(args.resources / "method_ref/gc_hg19_1000kb.wig")
+    if args.candidates:
+        sys.path.insert(0, str(SRC))
+        from cnv_candidates import run_candidates
+
+        run_candidates(args, keys)
+        return
     rows = input_rows(args.manifest)
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for job in [pool.submit(normalize, args, row, keys) for row in rows]:

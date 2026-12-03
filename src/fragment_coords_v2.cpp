@@ -29,7 +29,8 @@ int main(int argc,char** argv){
  std::map<hts_pos_t,std::vector<std::string>> expires;
  int tid=-1,c=0,rc; hts_pos_t pos=-1;
  uint64_t seen=0,wrote=0,bad=0,missing=0,short_n=0,long_n=0;
- const uint16_t reject=BAM_FUNMAP|BAM_FMUNMAP|BAM_FSECONDARY|BAM_FSUPPLEMENTARY|BAM_FDUP|BAM_FQCFAIL;
+ std::array<uint64_t,2> eligible_reads{},duplicate_reads{};
+ const uint16_t reject=BAM_FUNMAP|BAM_FMUNMAP|BAM_FSECONDARY|BAM_FSUPPLEMENTARY|BAM_FQCFAIL;
  while((rc=sam_read1(in,hdr,rec))>=0){
   ++seen; const auto& b=rec->core;
   if(b.tid<0)continue;
@@ -46,6 +47,9 @@ int main(int argc,char** argv){
   bool read1=b.flag&BAM_FREAD1,read2=b.flag&BAM_FREAD2;
   hts_pos_t len=std::llabs(b.isize);
   if(!c||!(b.flag&BAM_FPAIRED)||!(b.flag&BAM_FPROPER_PAIR)||(b.flag&reject)||b.qual<30||b.mtid!=b.tid||read1==read2||len<100||len>220||b.mpos<0||std::llabs(b.mpos-b.pos)>220)continue;
+  const size_t band=len<150?0:1;
+  ++eligible_reads[band];
+  if(b.flag&BAM_FDUP){++duplicate_reads[band];continue;}
   Mate now{b.pos,bam_endpos(rec),b.mpos,len,read1,bool(b.flag&BAM_FREVERSE),bool(b.flag&BAM_FMREVERSE)};
   hts_pos_t cp=b.pos; const uint32_t *cigar=bam_get_cigar(rec);
   for(uint32_t j=0;j<b.n_cigar;++j){
@@ -83,5 +87,7 @@ int main(int argc,char** argv){
  }
  out.close();mate_out.close();block_out.close();missing+=pending.size();bam_destroy1(rec);sam_hdr_destroy(hdr);int closed=sam_close(in);
  std::cout<<"records\t"<<seen<<"\nfragments\t"<<wrote<<"\nshort\t"<<short_n<<"\nlong\t"<<long_n<<"\npair_inconsistent\t"<<bad<<"\nexpired_mates\t"<<missing<<"\n";
+ std::cout<<"eligible_short_reads\t"<<eligible_reads[0]<<"\neligible_long_reads\t"<<eligible_reads[1]
+          <<"\nduplicate_short_reads\t"<<duplicate_reads[0]<<"\nduplicate_long_reads\t"<<duplicate_reads[1]<<"\n";
  return (rc!=-1||closed!=0||!out||!mate_out||!block_out||wrote==0)?9:0;
 }
