@@ -179,9 +179,13 @@ def extract_one(args, row, expected, env):
     with (logs / f"{alias}.coords.tsv").open() as handle:
         summary.update({key: int(value) for key, value in csv.reader(handle, delimiter="\t")
                         if key.startswith(("eligible_", "duplicate_"))})
+    for band in ("short", "long"):
+        eligible = summary.get(f"eligible_{band}_reads")
+        if eligible is not None:
+            summary[f"duplicate_{band}_read_fraction"] = summary[f"duplicate_{band}_reads"] / eligible if eligible else None
     if args.candidate_features:
         summary["candidate_geometry"] = args.candidate_geometry[row["panel"]]
-    for field in ("tech", "bam_processing"):
+    for field in ("tech", "bam_processing", "batch", "flowcell", "lane"):
         if row.get(field):
             summary[field] = row[field]
     return summary

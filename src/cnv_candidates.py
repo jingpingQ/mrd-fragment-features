@@ -111,7 +111,7 @@ def run_candidates(args, keys):
         by_domain = defaultdict(dict)
         for sample, (domain, geometry, directory) in selected.items():
             by_domain[domain][sample] = (geometry, directory)
-        settings = {"version": 1, "min_callable_fraction": args.min_callable_fraction,
+        settings = {"version": 1, "min_callable_fraction": args.min_callable_fraction, "min_normals": args.min_normals,
                     "reference_sha256": hashes, "domains": {}}
         with tempfile.TemporaryDirectory(dir=references.parent, prefix=".cnv-reference-") as temp:
             staging = Path(temp) / "reference"

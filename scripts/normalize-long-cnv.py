@@ -106,7 +106,7 @@ def main():
     parser.add_argument("--candidates", action="store_true", help="compare short, long and pooled candidate CNV")
     parser.add_argument("--build-reference", action="store_true", help="fit candidate references on training normals")
     parser.add_argument("--reference-dir", type=Path, help="candidate reference directory")
-    parser.add_argument("--min-normals", type=int, default=3, help="minimum training normals for a candidate reference")
+    parser.add_argument("--min-normals", type=int, default=10, help="minimum training normals for a candidate reference")
     parser.add_argument("--min-callable-fraction", type=float, default=.5, help="minimum callable bin fraction when fitting")
     args = parser.parse_args()
     if args.workers < 1:

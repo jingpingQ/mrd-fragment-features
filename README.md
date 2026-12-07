@@ -68,7 +68,7 @@ For runs that require a feature block, pass `--min-family-coverage FAMILY FRACTI
 
 Pass `--candidate-features` to `run_features.py` for training normals and evaluation samples. Include the verified `tech` in each manifest. Use consistent sample aliases across runs and reserve distinct patients for fitting and evaluation. Candidate files live under each sample's `candidates/` directory and use a separate feature definition from the frozen 4,140 columns.
 
-`bait_distance_qc.tsv` counts fragment midpoints and callable bases in successive bands around the nearest bait, before padding is applied. Compare short- and long-band counts per callable base in healthy samples. Rerun candidate extraction with `--offtarget-padding` if the distance profiles support changing the default of 150 bp. The runner records padding and the input BED and window hashes for reference matching. It also records eligible and duplicate-flagged alignment counts by length with the rebuilt extractor. The optional manifest field `bam_processing` records the upstream consensus or duplicate-marking provenance supplied by the caller.
+`bait_distance_qc.tsv` counts fragment midpoints and callable bases in successive bands around the nearest bait, before padding is applied. Compare short- and long-band counts per callable base in healthy samples. Rerun candidate extraction with `--offtarget-padding` if the distance profiles support changing the default of 150 bp. The runner records padding and the input BED and window hashes for reference matching. The rebuilt extractor supplies eligible and duplicate-flagged alignment counts and fractions by length. Optional manifest fields `bam_processing`, `batch`, `flowcell`, and `lane` carry verified upstream metadata into the run summary for QC.
 
 ### Fragment length proportions
 
@@ -78,9 +78,16 @@ Each panel fragment is assigned to the bait it overlaps most. Each off-target fr
       --manifest /private/place/training-normals.tsv --fit --reference /private/place/ratio-reference.json
     python scripts/fragment-ratio.py --run /private/place/evaluation-run \
       --manifest /private/place/evaluation.tsv --reference /private/place/ratio-reference.json \
-      --output /private/place/length-features.tsv
+      --gc-fasta /reference/hs37d5.fa --resources /private/place/resources \
+      --output /private/place/length-qc.tsv --matrix /private/place/length-features.tsv
 
-The TSV reports a shrunken short fraction and its log short-to-long ratio residual against the normal expectation. It aggregates by chromosome on target and by DELFI window group off target, with an overall row per region. Normal expectations are estimated at the same coordinates and weighted by the evaluation sample's fragment support. Empty off-target windows contribute no molecules and retain their callable bases in density calculations. The TSV also gives covered sites and bases for QC. Site-matched normals account for persistent local biases. Sample-specific GC and capture shifts should be evaluated on held-out controls.
+The long TSV reports a shrunken short fraction and its log short-to-long ratio residual against the matched normal expectation. It aggregates by chromosome on target and by DELFI window group off target, with an overall row per region. Empty off-target windows retain their callable bases in density calculations. Keep `short_per_mb`, `long_per_mb`, and the coverage fields in the long TSV for QC.
+
+The wide `--matrix` TSV exports the global residual and the regional deviation from that residual. With `--gc-fasta` and `--resources`, it also exports GC-adjusted regional deviations. The fit uses callable reference GC and a depth-weighted local linear curve per sample and region, before aggregation. The adjustment preserves the pooled expected short fraction. It emits `NA` for adjusted values when the sample has insufficient GC support. Compare the raw and adjusted regional columns in matched held-out controls. Existing candidate counts can be reused for GC adjustment with their original resources.
+
+Use `--write-matrix-schema` when exporting the model-training matrix and `--matrix-schema` with that file when exporting held-out samples. Use the same GC and CNV options for both runs. Held-out rows follow the saved column order and use `NA` for unavailable features.
+
+New candidate references default to `--min-normals 10` in both the ratio and CNV commands. Ratio and off-target CNV references also require this support at each retained locus. For a smaller pilot, set `--min-normals` explicitly.
 
 ### CNV by length band
 
@@ -95,4 +102,4 @@ Candidate panel depth counts the union of the two mates' alignment blocks. Candi
       --runtime /private/place/cnv-runtime --resources /private/place/resources \
       --reference-dir /private/place/cnv-candidate-reference
 
-Each sample's `candidates/cnv/features.tsv` contains chromosome summaries and off-target 5 Mb medians with bin support. Zero-depth panel bins are excluded from sample summaries. Panel means and standard deviations use CNVkit weights. The off-target output omits empty bins and bins below the callable fraction set during reference fitting. In cross-validation, fit references and select settings using the training patients of each fold.
+Each sample's `candidates/cnv/features.tsv` contains chromosome summaries and off-target 5 Mb medians with bin support. Add `--include-cnv` to the matrix export to include the normalized candidate CNV columns. Zero-depth panel bins are excluded from sample summaries. Panel means and standard deviations use CNVkit weights. The off-target output omits empty bins and bins below the callable fraction set during reference fitting. In cross-validation, fit references and select settings using the training patients of each fold.

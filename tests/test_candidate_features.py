@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -14,6 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from candidate_io import input_rows, match_reference
 from cnv_candidates import cnv_summary, write_inputs
 from fragment_candidate_counts import best_bait, nearest_bait_distance
+from ratio_gc import corrected_expectation
 
 spec = importlib.util.spec_from_file_location("fragment_ratio", ROOT / "scripts/fragment-ratio.py")
 ratio = importlib.util.module_from_spec(spec)
@@ -39,6 +41,32 @@ class CandidateFeaturesTest(unittest.TestCase):
         self.assertGreater(rows[0][9], 0)
         self.assertAlmostEqual(rows[0][10], 20 / .15)
 
+    def test_gc_removes_a_within_sample_trend_and_preserves_the_pooled_expectation(self):
+        gc = np.linspace(.30, .70, 240)
+        depth = np.full(len(gc), 1000)
+        expected = np.full(len(gc), .25)
+        log_odds = np.log(expected / (1 - expected))
+        observed = 1 / (1 + np.exp(-(log_odds + .35 + 2 * (gc - .50))))
+        short = np.rint(depth * observed).astype(int)
+        adjusted = corrected_expectation(gc, short, depth - short, expected, 10, 10)
+        self.assertIsNotNone(adjusted)
+        self.assertAlmostEqual(np.average(adjusted, weights=depth), .25, places=9)
+        self.assertIsNone(corrected_expectation(gc[:20], short[:20], depth[:20] - short[:20], expected[:20], 10, 10))
+
+        records, sites, gc_map = {}, [], {}
+        for i in range(len(gc)):
+            key = ("offtarget", "1", str(i * 100000), str((i + 1) * 100000))
+            group = "1p.1" if i < len(gc) // 2 else "1p.2"
+            records[key] = (group, 100000, short[i], depth[i] - short[i])
+            sites.append((*key, group, 100000, 10, expected[i]))
+            gc_map[key] = gc[i]
+        rows = list(ratio.ratio_features(records, {"sites": sites}, 10, 10, gc_map))
+        features = ratio.matrix_features(rows, include_gc=True)
+        self.assertGreater(features["fragment_ratio|global|offtarget"], .34)
+        self.assertGreater(abs(features["fragment_ratio|regional|offtarget|1p.1"]), .16)
+        self.assertLess(abs(features["fragment_ratio|regional_gc|offtarget|1p.1"]), .05)
+        self.assertFalse(any("per_mb" in column for column in features))
+
     def test_reference_checks_extraction_and_training_aliases(self):
         reference = {"geometry": {"padding": 150}, "training_aliases": ["M1"]}
         match_reference("M2", {"padding": 150}, reference)
@@ -46,6 +74,17 @@ class CandidateFeaturesTest(unittest.TestCase):
             match_reference("M1", {"padding": 150}, reference)
         with self.assertRaisesRegex(ValueError, "different candidate extraction"):
             match_reference("M2", {"padding": 300}, reference)
+
+    def test_matrix_schema_preserves_training_columns_when_evaluation_has_no_cnv_bin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "schema.json"
+            settings = {"gc": False, "cnv": True}
+            columns = ["fragment_ratio|global|offtarget", "cnv_candidate|long|offtarget|1|0|median"]
+            path.write_text(json.dumps({"version": 1, "settings": settings, "columns": columns}))
+            observed = {"M1": {"fragment_ratio|global|offtarget": 0.1}}
+            self.assertEqual(ratio.matrix_columns(path, settings, observed), columns)
+            with self.assertRaisesRegex(ValueError, "options do not match"):
+                ratio.matrix_columns(path, {"gc": True, "cnv": True}, observed)
 
     def test_candidate_cnv_inputs_and_summaries(self):
         with tempfile.TemporaryDirectory() as directory:
